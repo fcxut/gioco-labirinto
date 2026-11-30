@@ -2,11 +2,19 @@
 import pygame
 import random
 import os
-import ctypes
-ctypes.windll.user32.SetProcessDPIAware()
+import sys
+
+# Solo su Windows: impedisce al sistema di ingrandire (e sfocare) la finestra
+# quando il ridimensionamento dello schermo è al 125%/150%.
+# Su Mac/Linux ctypes.windll non esiste e il gioco andrebbe in errore.
+if sys.platform == "win32":
+    import ctypes
+    ctypes.windll.user32.SetProcessDPIAware()
 
 TILE = 32  # each tile will be 32x32 pixels
-COLUMNS, ROWS = 25, 19
+# Labirinto 19x15 (devono restare DISPARI per il generatore):
+# 19*32*2 = 1216 x 15*32*2 = 960 -> entra in uno schermo Full HD con zoom intero x2
+COLUMNS, ROWS = 19, 15
 SPEED = 3
 FPS = 60
 
@@ -16,6 +24,8 @@ grid = [[random.randint(1, 3) for i in range(COLUMNS)] for i in range(ROWS)]
 
 pygame.init()
 
+# Zoom della finestra: DEVE essere un numero intero (2, 3...).
+# Con 1.5 alcuni pixel diventano larghi 1 e altri 2 -> immagine "sgranata".
 SCALA = 2
 
 finestra = pygame.display.set_mode((int(TILE * COLUMNS * SCALA), int(TILE * ROWS * SCALA)))
