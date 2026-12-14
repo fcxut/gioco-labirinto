@@ -23,7 +23,7 @@ python main.py
 - Dalla **home** scegli uno dei tre livelli: **I Facile**, **II Normale**, **III Difficile**.
   Sotto ogni porta c'e' il record di token raccolti.
 - Il livello finisce quando trovi l'**uscita** (una scala, si vede solo da vicino).
-- I **3 token** (monete d'oro) si vedono solo da vicino: prenderli tutti = livello al 100%.
+- I **3 token** (monete d'oro) sono lontani tra loro e si vedono solo da vicino: prenderli tutti = livello al 100%.
 - Hai **3 vite**. Le **trappole** sono spuntoni che escono dal pavimento a ritmo:
   quando diventano grigi stanno per uscire.
 
@@ -33,7 +33,7 @@ Piu' alta la difficolta', piu' trappole, ritmo piu' veloce e labirinto piu' buio
 
 - **W A S D**: movimento (4 direzioni)
 - **ESC** o **P**: menu di pausa (Riprendi, Ricomincia, Torna alla home, Esci)
-- Nella home **A / D**, nei menu **W / S** per scegliere, **INVIO** per confermare
+- Nella home **A / D**, nei menu **W / S** (oppure il **mouse**) per scegliere, **INVIO** (o un **clic**) per confermare
 
 ## Struttura
 

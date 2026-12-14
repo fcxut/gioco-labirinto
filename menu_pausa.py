@@ -1,7 +1,7 @@
 # Menu inside the level: pause, victory and defeat all use the same function
 import pygame
 
-from comune import FPS, ORO, PERGAMENA, PIETRA_SCURA, presenta, scrivi
+from comune import FPS, ORO, PERGAMENA, PIETRA_SCURA, posizione_mouse, presenta, scrivi
 
 LARGHEZZA = 340
 
@@ -19,6 +19,14 @@ def apri_menu(finestra, schermo, titolo, righe, voci, esc=None):
     altezza = 120 + len(righe) * 24 + len(voci) * 44
     pannello = pygame.Rect(0, 0, LARGHEZZA, altezza)
     pannello.center = (schermo.get_width() // 2, schermo.get_height() // 2)
+
+    # rectangle of every item (used to draw them and for the mouse)
+    rect_voci = []
+    y = pannello.top + 96 + len(righe) * 24
+    for i in range(len(voci)):
+        rect = pygame.Rect(0, 0, LARGHEZZA - 40, 40)
+        rect.center = (pannello.centerx, y + i * 44)
+        rect_voci.append(rect)
 
     clock = pygame.time.Clock()
     scelta = 0
@@ -38,26 +46,32 @@ def apri_menu(finestra, schermo, titolo, righe, voci, esc=None):
                 elif evento.key == pygame.K_ESCAPE and esc is not None:
                     pygame.event.clear()
                     return esc
+            # mouse: moving over an item selects it, clicking on it chooses it
+            if evento.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
+                mouse = posizione_mouse(finestra, schermo, evento.pos)
+                for i in range(len(voci)):
+                    if rect_voci[i].collidepoint(mouse):
+                        scelta = i
+                        if evento.type == pygame.MOUSEBUTTONDOWN and evento.button == 1:
+                            pygame.event.clear()
+                            return voci[scelta][1]
 
         # drawing: darker level, panel, title, lines and items
         schermo.blit(livello, (0, 0))
         schermo.blit(velo, (0, 0))
         pygame.draw.rect(schermo, PIETRA_SCURA, pannello)
         pygame.draw.rect(schermo, ORO, pannello, 3)
-        y = pannello.top + 40
-        scrivi(schermo, titolo, 40, ORO, (pannello.centerx, y))
-        y += 40
+        scrivi(schermo, titolo, 40, ORO, (pannello.centerx, pannello.top + 40))
+        y = pannello.top + 80
         for riga in righe:
             scrivi(schermo, riga, 18, PERGAMENA, (pannello.centerx, y))
             y += 24
-        y += 16
         for i in range(len(voci)):
             testo = voci[i][0]
             if i == scelta:
-                scrivi(schermo, f"> {testo} <", 24, ORO, (pannello.centerx, y))
+                scrivi(schermo, f"> {testo} <", 24, ORO, rect_voci[i].center)
             else:
-                scrivi(schermo, testo, 24, PERGAMENA, (pannello.centerx, y))
-            y += 44
-        scrivi(schermo, "W / S  scegli   -   INVIO  conferma", 14, PERGAMENA,
+                scrivi(schermo, testo, 24, PERGAMENA, rect_voci[i].center)
+        scrivi(schermo, "W / S  o mouse  scegli   -   INVIO  o clic  conferma", 14, PERGAMENA,
                (pannello.centerx, pannello.bottom - 20))
         presenta(finestra, schermo)

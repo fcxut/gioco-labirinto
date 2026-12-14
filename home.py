@@ -5,7 +5,7 @@ import os
 import pygame
 
 from comune import (FERRO, FPS, LEGNO, LEGNO_SCURO, ORO, PERGAMENA, PIETRA, PIETRA_SCURA,
-                    presenta, scrivi)
+                    posizione_mouse, presenta, scrivi)
 
 # the levels, "record" = the most tokens collected finishing that level (None = never finished)
 LIVELLI = [
@@ -53,6 +53,13 @@ def rect_porta(i, larghezza_schermo):
     return pygame.Rect(centro_x - LARGHEZZA_PORTA // 2, Y_PORTE, LARGHEZZA_PORTA, ALTEZZA_PORTA)
 
 
+# the whole door with the arch on top (used for the mouse)
+def area_porta(i, larghezza_schermo):
+    porta = rect_porta(i, larghezza_schermo)
+    raggio = LARGHEZZA_PORTA // 2
+    return pygame.Rect(porta.left, porta.top - raggio, porta.width, porta.height + raggio)
+
+
 def disegna_porta(schermo, i, scelta):
     livello = LIVELLI[i]
     porta = rect_porta(i, schermo.get_width())
@@ -94,7 +101,7 @@ def disegna_home(schermo, sfondo, scelta):
     scrivi(schermo, "Lasciate ogne speranza, voi ch'intrate", 18, PERGAMENA, (larghezza // 2, 130))
     for i in range(len(LIVELLI)):
         disegna_porta(schermo, i, scelta)
-    scrivi(schermo, "A / D  per scegliere     -     INVIO  per entrare", 16, PERGAMENA,
+    scrivi(schermo, "A / D  o mouse  per scegliere     -     INVIO  o clic  per entrare", 16, PERGAMENA,
            (larghezza // 2, altezza - 30))
 
 
@@ -117,6 +124,14 @@ def mostra_home(finestra, schermo):
                     scelta = (scelta + 1) % len(LIVELLI)
                 elif evento.key in (pygame.K_RETURN, pygame.K_SPACE):
                     return scelta
+            # mouse: moving over a door selects it, clicking on it enters
+            if evento.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
+                mouse = posizione_mouse(finestra, schermo, evento.pos)
+                for i in range(len(LIVELLI)):
+                    if area_porta(i, schermo.get_width()).collidepoint(mouse):
+                        scelta = i
+                        if evento.type == pygame.MOUSEBUTTONDOWN and evento.button == 1:
+                            return scelta
         disegna_home(schermo, sfondo, scelta)
         presenta(finestra, schermo)
 

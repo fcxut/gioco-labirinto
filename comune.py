@@ -27,6 +27,14 @@ def scrivi(schermo, testo, grandezza, colore, centro):
     schermo.blit(immagine, immagine.get_rect(center=centro))
 
 
+# the window is bigger than the game screen: converts the mouse position
+# from window pixels to game screen pixels
+def posizione_mouse(finestra, schermo, pos):
+    x = pos[0] * schermo.get_width() // finestra.get_width()
+    y = pos[1] * schermo.get_height() // finestra.get_height()
+    return x, y
+
+
 # scales the game screen up to the window size and shows it
 def presenta(finestra, schermo):
     finestra.blit(pygame.transform.scale(schermo, finestra.get_size()), (0, 0))

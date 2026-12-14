@@ -21,6 +21,7 @@ DIFFICOLTA = [
 
 VITE = 3
 NUMERO_TOKEN = 3
+DISTANZA_TOKEN = 12   # minimum distance between two tokens (in cells)
 AVVISO = 0.5          # seconds before the spikes come out (the trap turns grey)
 INVULNERABILE = 1.5   # seconds without damage after being hit
 DISTANZA_VISTA = 80   # tokens and exit are visible only from closer than this (pixels)
@@ -55,11 +56,24 @@ def crea_oggetti(grid, livello, tile):
         if cella != uscita and distanza(cella, partenza) >= 5:
             lontane.append(cella)
     random.shuffle(lontane)
-    token = lontane[:NUMERO_TOKEN]
+
+    # tokens: a cell is good only if it is far from the tokens already chosen
+    token = []
+    for cella in lontane:
+        lontana_dagli_altri = True
+        for altro in token:
+            if distanza(cella, altro) < DISTANZA_TOKEN:
+                lontana_dagli_altri = False
+        if lontana_dagli_altri:
+            token.append(cella)
+        if len(token) == NUMERO_TOKEN:
+            break
+
     trappole = []
-    for cella in lontane[NUMERO_TOKEN:NUMERO_TOKEN + difficolta["trappole"]]:
-        # every trap has a different delay, so they don't all come out together
-        trappole.append({"cella": cella, "ritardo": random.uniform(0, difficolta["ciclo"])})
+    for cella in lontane:
+        if cella not in token and len(trappole) < difficolta["trappole"]:
+            # every trap has a different delay, so they don't all come out together
+            trappole.append({"cella": cella, "ritardo": random.uniform(0, difficolta["ciclo"])})
 
     return {
         "tile": tile,
