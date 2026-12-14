@@ -1,4 +1,3 @@
-
 import pygame
 import random
 import os
@@ -6,37 +5,39 @@ import ctypes
 import home
 import menu_pausa
 import grafica_livello
-import oggetti_livello
+import gameplay
+import disegno_oggetti
+
+# Windows: tells the system we handle screen scaling ourselves (sharper window)
 ctypes.windll.user32.SetProcessDPIAware()
 
-TILE = 32  # each tile will be 32x32 pixels
+TILE = 32  # each tile is 32x32 pixels
 COLUMNS, ROWS = 25, 19
-SPEED = 3
+SPEED = 3  # pixels per frame
 FPS = 60
+SCALE = 2  # the window is SCALE times bigger than the game image
 
-
-# Ogni muro riceve subito una texture fissa (1, 2 o 3)
+# Every wall gets a fixed texture right away (1, 2 or 3); 0 will mean floor
 grid = [[random.randint(1, 3) for i in range(COLUMNS)] for i in range(ROWS)]
 
 pygame.init()
 
-SCALA = 2
-
-finestra = pygame.display.set_mode((int(TILE * COLUMNS * SCALA), int(TILE * ROWS * SCALA)))
-screen = pygame.Surface((TILE * COLUMNS, TILE * ROWS))
+window = pygame.display.set_mode((int(TILE * COLUMNS * SCALE), int(TILE * ROWS * SCALE)))
+screen = pygame.Surface((TILE * COLUMNS, TILE * ROWS))  # small image, scaled up at the end of each frame
 clock = pygame.time.Clock()
 
-# TEXTURES (quelle dei muri le carica grafica_livello.py)
+# TEXTURES (the wall textures are loaded by grafica_livello.py)
 player_path = os.path.join("texture", "player", "dante_giu_1.png")
 player_img = pygame.image.load(player_path).convert_alpha()  # alpha = keeps the transparency
 player_img = pygame.transform.scale(player_img, (TILE, TILE))
 
-# GRAFICA DEL LIVELLO (pavimento, ombre, torce e luce)
-grafica = grafica_livello.GraficaLivello(screen.get_size(), TILE)
+# LEVEL GRAPHICS (floor, shadows, torches and light)
+graphics = grafica_livello.GraficaLivello(screen.get_size(), TILE)
 
-running = True
 directions = [(2, 0), (-2, 0), (0, 2), (0, -2)]  # right, left, down, up
 
+
+# ------------------------------------------------------------------ MAZE
 
 def generate_maze():
     stack = [(1, 1)]
@@ -67,6 +68,13 @@ def generate_maze():
             stack.pop(prob)
 
 
+def reset_grid():
+    """Turns every cell back into a wall (with a random texture) before a new maze."""
+    for row in grid:
+        for x in range(COLUMNS):
+            row[x] = random.randint(1, 3)
+
+
 def build_walls():
     rects = []
     for row_index, row in enumerate(grid):
@@ -81,90 +89,123 @@ def move(player, dx, dy, walls):
     player.x += dx
     for wall in walls:
         if player.colliderect(wall):
-            if dx > 0:    # andavo a destra
+            if dx > 0:    # moving right
                 player.right = wall.left
-            elif dx < 0:  # andavo a sinistra
+            elif dx < 0:  # moving left
                 player.left = wall.right
 
     # Y axis
     player.y += dy
     for wall in walls:
         if player.colliderect(wall):
-            if dy > 0:    # andavo in giù
+            if dy > 0:    # moving down
                 player.bottom = wall.top
-            elif dy < 0:  # andavo in su
+            elif dy < 0:  # moving up
                 player.top = wall.bottom
 
 
-# SETUP: prima genero il labirinto, POI costruisco i muri per le collisioni
-generate_maze()
-walls = build_walls()
+# ------------------------------------------------------------------ GAME STATE
 
-# Hitbox del giocatore: più piccola della cella, al centro della cella (1, 1)
+# Player hitbox: smaller than a cell, placed in the middle of the start cell
 player = pygame.Rect(0, 0, 15, 15)
-player.center = (1 * TILE + TILE // 2, 1 * TILE + TILE // 2)
+player.center = gameplay.cell_center(gameplay.START, TILE)
 
-livello = 0      # indice del livello in corso (0 = I, 1 = II, 2 = III)
-oggetti = None   # uscita, token e trappole del livello in corso
+# Everything that changes while playing is kept in this dictionary.
+# Functions can change what is INSIDE a dictionary (game["walls"] = ...)
+# without any special keyword: that's why we don't need `global`.
+game = {
+    "running": True,
+    "level_index": 0,        # 0 = level I, 1 = level II, 2 = level III
+    "walls": [],             # Rects of the walls, for collisions
+    "level": None,           # gameplay data: exit, tokens, spikes, lives (see gameplay.py)
+    "drawing": None,         # draws exit, tokens, spikes and HUD (see disegno_oggetti.py)
+    "previous_frame": None,  # copy of the screen, used by the door animation
+}
 
 
-def disegna_livello():
-    grafica.disegna(screen, player, player_img, oggetti)  # immagine centrata sulla hitbox
-
-
-def nuovo_labirinto():
-    """Labirinto nuovo (con uscita, token e trappole) e giocatore di nuovo all'inizio."""
-    global walls, oggetti
-    for riga in grid:
-        for x in range(COLUMNS):
-            riga[x] = random.randint(1, 3)
+def new_maze():
+    """New maze (with exit, tokens and spikes) and Dante back at the start."""
+    reset_grid()
     generate_maze()
-    walls = build_walls()
-    oggetti = oggetti_livello.OggettiLivello(grid, livello, TILE)
-    grafica.prepara(grid, oggetti.d)
-    player.center = (1 * TILE + TILE // 2, 1 * TILE + TILE // 2)
+    game["walls"] = build_walls()
+    game["level"] = gameplay.create_level(grid, game["level_index"], TILE)
+    game["drawing"] = disegno_oggetti.OggettiDisegno(game["level"], TILE)
+    graphics.prepara(grid, game["level"]["difficulty"]["lighting"])
+    player.center = gameplay.cell_center(gameplay.START, TILE)
 
 
-def inizia_livello(indice):
-    global livello
-    livello = indice
-    nuovo_labirinto()
+def start_level(index):
+    game["level_index"] = index
+    new_maze()
 
 
-def nome_livello():
-    dati = home.LIVELLI[livello]
-    return f"Livello {dati['numero']}  ·  {dati['difficolta']}"
+def level_name():
+    data = home.LIVELLI[game["level_index"]]
+    return f"Livello {data['numero']}  ·  {data['difficolta']}"
 
 
-def vai_alla_home():
-    global running
-    if home.mostra_home(finestra, screen, disegna_livello, inizia_livello) is None:
-        running = False
+# ------------------------------------------------------------------ FUNCTIONS GIVEN TO HOME AND MENUS
+# home.py and menu_pausa.py receive these functions as arguments (without
+# the brackets) and call them when they need to: for example the door
+# animation calls draw_level() to show the level behind the door.
+
+def draw_level():
+    graphics.disegna(screen, player, player_img, game["drawing"])
 
 
-def esegui(scelta):
-    """Fa quello che il giocatore ha scelto in un menu (pausa o fine livello)."""
-    global running
-    if scelta in ("ricomincia", "riprova", "rigioca"):
-        nuovo_labirinto()
-    elif scelta == "prossimo":
-        prima = screen.copy()  # il portone si chiude sulla schermata di vittoria
-        inizia_livello(livello + 1)
-        if not home.apri_portone(finestra, screen, home.LIVELLI[livello]["numero"],
-                                 lambda dest: dest.blit(prima, (0, 0)), disegna_livello):
-            running = False
-    elif scelta == "home":
-        vai_alla_home()
-    elif scelta == "esci":
-        running = False
+def draw_previous_frame(surface):
+    surface.blit(game["previous_frame"], (0, 0))
 
 
-def sali_le_scale():
-    """Dante sale le scale dell'uscita e tutto sfuma nel nero. False se si chiude il gioco."""
-    partenza = pygame.Vector2(player.center)
-    arrivo = pygame.Vector2(oggetti.rect_cella(oggetti.uscita, 0).center)
-    nero = pygame.Surface(screen.get_size())
-    nero.fill("black")
+def draw_summary(surface, center_x, y):
+    disegno_oggetti.disegna_riepilogo(surface, center_x, y + 16, game["level"]["collected"])
+
+
+# ------------------------------------------------------------------ SCREENS
+
+def go_home():
+    """Shows the home until a level is chosen (and the door opens on it)."""
+    chosen = home.mostra_home(window, screen, draw_level, start_level)
+    if chosen is None:  # window closed
+        game["running"] = False
+
+
+def do_choice(choice):
+    """Does what the player chose in a menu (pause or end of level).
+
+    The choices are Italian words because they come from menu_pausa.py.
+    "riprendi" (resume) needs nothing: the game just goes on.
+    """
+    if choice == "ricomincia" or choice == "riprova" or choice == "rigioca":
+        new_maze()
+    elif choice == "prossimo":
+        game["previous_frame"] = screen.copy()  # the door closes on the victory screen
+        start_level(game["level_index"] + 1)
+        number = home.LIVELLI[game["level_index"]]["numero"]
+        door_opened = home.apri_portone(window, screen, number, draw_previous_frame, draw_level)
+        if not door_opened:  # window closed during the animation
+            game["running"] = False
+    elif choice == "home":
+        go_home()
+    elif choice == "esci":
+        game["running"] = False
+
+
+def climb_stairs():
+    """Dante walks to the exit, climbs the stairs and everything fades to black.
+
+    Returns False if the window is closed during the animation.
+    Times (in seconds from the start of the animation):
+      0.0 - 0.3  Dante slides to the middle of the stairs
+      0.3 - 1.2  he climbs 5 steps, gets smaller and disappears
+      0.7 - 1.6  the screen fades to black
+    """
+    level = game["level"]
+    start_x, start_y = player.center
+    exit_x, exit_y = gameplay.cell_center(level["exit"], TILE)
+    black = pygame.Surface(screen.get_size())
+    black.fill("black")
+
     t = 0.0
     while t < 1.7:
         dt = clock.tick(FPS) / 1000
@@ -172,93 +213,105 @@ def sali_le_scale():
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 return False
-        oggetti.t += dt  # la polvere d'oro dell'uscita continua a muoversi
+        level["time"] += dt  # so the gold dust of the exit keeps moving
 
-        # 1) si mette in mezzo alla scala  2) sale gradino per gradino, rimpicciolisce e svanisce
-        posizione = partenza.lerp(arrivo, min(1.0, t / 0.3))
-        salita = max(0.0, min(1.0, (t - 0.3) / 0.9))
-        posizione.y -= int(salita * 5) * 4  # 5 gradini da 4 pixel
-        lato = max(1, int(TILE * (1 - 0.4 * salita)))
-        immagine = pygame.transform.scale(player_img, (lato, lato))
-        immagine.set_alpha(int(255 * (1 - salita)))
-        finto = pygame.Rect(0, 0, 15, 15)
-        finto.center = (round(posizione.x), round(posizione.y))
-        oggetti.pos_giocatore = finto.center
-        grafica.disegna(screen, finto, immagine, oggetti)
+        # 1) slide to the middle of the stairs: walk goes from 0 to 1 in 0.3 seconds
+        walk = min(1.0, t / 0.3)
+        x = start_x + (exit_x - start_x) * walk
+        y = start_y + (exit_y - start_y) * walk
 
-        # dissolvenza al nero
-        nero.set_alpha(int(255 * max(0.0, min(1.0, (t - 0.7) / 0.9))))
-        screen.blit(nero, (0, 0))
-        finestra.blit(pygame.transform.scale(screen, finestra.get_size()), (0, 0))
+        # 2) climb: goes from 0 to 1 between 0.3 and 1.2 seconds
+        climb = max(0.0, min(1.0, (t - 0.3) / 0.9))
+        y -= int(climb * 5) * 4  # 5 steps of 4 pixels
+        size = max(1, int(TILE * (1 - 0.4 * climb)))
+        image = pygame.transform.scale(player_img, (size, size))
+        image.set_alpha(int(255 * (1 - climb)))  # fades away while climbing
+
+        fake_player = pygame.Rect(0, 0, 15, 15)
+        fake_player.center = (round(x), round(y))
+        level["player_pos"] = fake_player.center
+        graphics.disegna(screen, fake_player, image, game["drawing"])
+
+        # 3) fade to black
+        black.set_alpha(int(255 * max(0.0, min(1.0, (t - 0.7) / 0.9))))
+        screen.blit(black, (0, 0))
+        window.blit(pygame.transform.scale(screen, window.get_size()), (0, 0))
         pygame.display.flip()
     pygame.event.clear()
     return True
 
 
-def fine_livello(vinto):
-    if not vinto:
-        disegna_livello()  # se vinci lo schermo e' gia' nero (dissolvenza delle scale)
-    if vinto:
-        home.registra_risultato(livello, oggetti.raccolti)
-        voci = []
-        if livello + 1 < len(home.LIVELLI) and home.LIVELLI[livello + 1]["disponibile"]:
-            voci.append(("Prossimo livello", "prossimo"))
-        voci += [("Rigioca", "rigioca"), ("Torna alla home", "home")]
-        raccolti = oggetti.raccolti
-        scelta = menu_pausa.apri_menu(
-            finestra, screen, nome_livello(), titolo="VITTORIA", voci=voci, esc=None,
-            extra=lambda dest, cx, y: oggetti_livello.disegna_riepilogo(dest, cx, y + 16, raccolti),
-            altezza_extra=60, aiuto="W/S scegli  ·  INVIO conferma")
+def end_level(won):
+    """Victory or defeat screen, then does what the player chooses."""
+    if won:
+        # the screen is already black (stairs animation)
+        home.registra_risultato(game["level_index"], game["level"]["collected"])
+        choices = []
+        next_index = game["level_index"] + 1
+        if next_index < len(home.LIVELLI) and home.LIVELLI[next_index]["disponibile"]:
+            choices.append(("Prossimo livello", "prossimo"))
+        choices.append(("Rigioca", "rigioca"))
+        choices.append(("Torna alla home", "home"))
+        choice = menu_pausa.apri_menu(
+            window, screen, level_name(), titolo="VITTORIA", voci=choices, esc=None,
+            extra=draw_summary, altezza_extra=60, aiuto="W/S scegli  ·  INVIO conferma")
     else:
-        scelta = menu_pausa.apri_menu(
-            finestra, screen, nome_livello(), titolo="SEI CADUTO", esc=None,
-            voci=[("Riprova", "riprova"), ("Torna alla home", "home")],
+        draw_level()  # the menu appears over the level
+        choices = [("Riprova", "riprova"), ("Torna alla home", "home")]
+        choice = menu_pausa.apri_menu(
+            window, screen, level_name(), titolo="SEI CADUTO", voci=choices, esc=None,
             aiuto="W/S scegli  ·  INVIO conferma")
-    esegui(scelta)
+    do_choice(choice)
 
 
-# HOME: si sceglie il livello e il portone si apre sul labirinto
-vai_alla_home()
+# ------------------------------------------------------------------ GAME LOOP
 
-# GAME LOOP
-while running:
-    # 1) EVENTI
+def handle_events():
+    """1) EVENTS: closing the window and the pause menu (ESC or P)."""
+    pause = False
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
-            running = False
+            game["running"] = False
+        if event.type == pygame.KEYDOWN and (event.key == pygame.K_ESCAPE or event.key == pygame.K_p):
+            pause = True
+    if pause and game["running"]:
+        do_choice(menu_pausa.apri_menu(window, screen, level_name()))
 
-        # MENU DI PAUSA (ESC o P)
-        if event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_p):
-            esegui(menu_pausa.apri_menu(finestra, screen, nome_livello()))
-            break
-    if not running:
-        break
 
-    # 2) INPUT (tasti tenuti premuti, ricalcolati a ogni frame)
+def play_one_frame():
+    # 2) INPUT (keys held down, read again every frame)
     keys = pygame.key.get_pressed()
     dx = (keys[pygame.K_d] - keys[pygame.K_a]) * SPEED
     dy = (keys[pygame.K_s] - keys[pygame.K_w]) * SPEED
     if dx != 0:
-        dy = 0  # solo 4 direzioni
+        dy = 0  # only 4 directions
 
-    # 3) AGGIORNAMENTO
-    move(player, dx, dy, walls)
-    esito = oggetti.aggiorna(player, 1 / FPS)  # token, trappole, uscita
-    if esito == "uscita":
-        if sali_le_scale():
-            fine_livello(vinto=True)
+    # 3) UPDATE
+    move(player, dx, dy, game["walls"])
+    result = gameplay.update(game["level"], player, 1 / FPS)  # tokens, spikes, exit
+    if result == "exit":
+        if climb_stairs():
+            end_level(won=True)
         else:
-            running = False
-        continue
-    if esito == "morto":
-        fine_livello(vinto=False)
-        continue
+            game["running"] = False
+        return  # this frame ends here: the level is over
+    if result == "dead":
+        end_level(won=False)
+        return
 
-    # 4) DISEGNO
-    disegna_livello()
-
-    finestra.blit(pygame.transform.scale(screen, finestra.get_size()), (0, 0))
+    # 4) DRAW
+    draw_level()
+    window.blit(pygame.transform.scale(screen, window.get_size()), (0, 0))
     pygame.display.flip()
     clock.tick(FPS)
+
+
+# HOME: choose a level, the door opens on the maze
+go_home()
+
+while game["running"]:
+    handle_events()
+    if game["running"]:
+        play_one_frame()
 
 pygame.quit()
